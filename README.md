@@ -9,7 +9,7 @@
 
 **Your fully autonomous, self-reflecting, cyberpunk AI Pair Programmer.**
 
-[Features](#-features) • [Architecture](#-architecture) • [Getting Started](#-getting-started) • [Usage](#-usage)
+[Features](#-features) • [Architecture](#-architecture) • [Getting Started](#-getting-started) • [Usage](#-usage) • [Troubleshooting](#-troubleshooting)
 
 ---
 
@@ -29,6 +29,7 @@ Powered by the blistering speed of NVIDIA's AI Endpoints (`gpt-oss-120b`) and or
 - 🛡️ **Human-in-the-Loop Safety**: Built-in safety checkpoints pause execution for human review before running potentially dangerous commands.
 - 🎨 **State-of-the-Art Terminal UI**: Say goodbye to wall-of-text logs. Watch a gorgeous, split-pane `rich` dashboard update live as the graph navigates its nodes.
 - ⚡ **Local & Modular**: Strictly separated frontend (`UI/`) and backend (`.agents_DONTOUCH/`) so you can tweak the interface without blowing up the agent logic.
+- 💾 **Persistent Memory**: Backed by a local PostgreSQL database, Raman remembers previous interactions and project context across sessions.
 
 ---
 
@@ -42,7 +43,13 @@ graph TD
     classDef safe fill:#1e1e1e,stroke:#ff0055,stroke-width:2px,color:#fff;
     classDef verify fill:#1e1e1e,stroke:#00ff88,stroke-width:2px,color:#fff;
 
-    Start((Start)) --> Intent[Intent Analysis]
+    Start((Start)) --> Remember[Remember]
+    Remember --> Classify{Chat or Task?}
+    
+    Classify -->|Chat| Chat[Chat Node]
+    Chat --> End((Done))
+    
+    Classify -->|Task| Intent[Intent Analysis]
     Intent --> Context[Context Building]
     Context --> Planner[Planner]
     Planner --> Dispatch[Task Dispatcher]
@@ -71,7 +78,7 @@ graph TD
     Route -->|Retry| Code
     Route -->|Replan| Planner
     Route -->|Next| Dispatch
-    Route -->|Done| End((Done))
+    Route -->|Done| End
 ```
 
 ---
@@ -79,21 +86,33 @@ graph TD
 ## 🚀 Getting Started
 
 ### Prerequisites
-You're going to need Python 3.9+ and an NVIDIA API key to unleash the power of the 120B model.
+- **Python 3.9+**
+- **Docker & Docker Compose** (for the PostgreSQL memory backend)
+- **NVIDIA API Key** (or your preferred LLM provider)
 
 ### 1. Installation
-Clone the repo and install the cyber-deck dependencies:
+
+Clone the repo and install the dependencies. A complete `requirements.txt` is provided for convenience:
 ```bash
 git clone https://github.com/yourusername/raman-agent.git
 cd raman-agent
-pip install rich pyfiglet langchain_nvidia_ai_endpoints python-dotenv langgraph pydantic
+pip install -r requirements.txt
 ```
 
 ### 2. Configuration
-The backend requires an NVIDIA API key. Create a `.env` file inside the `.agents_DONTOUCH/` directory:
+
+Set up your API key inside `.agents_DONTOUCH/memory.py` or `.env`:
 ```env
 NVIDIA_API_KEY="your-nvcf-api-key-here"
 ```
+
+### 3. Start the Database
+
+Raman AGENT uses PostgreSQL for memory and state checkpointing. Start the container using Docker Compose:
+```bash
+docker-compose up -d
+```
+*Note: Make sure port `5442` is available on your machine.*
 
 ---
 
@@ -106,10 +125,20 @@ python UI/main.py
 ```
 
 1. **The Dashboard**: You'll be greeted by the `pyfiglet` ansi-shadow banner. 
-2. **The Prompt**: Type your request at the `❯` prompt. (e.g., *"Build a snake game in Python using pygame."*)
+2. **The Prompt**: Type your request. (e.g., *"Build a snake game in Python using pygame."*)
+   *Note: To submit multi-line prompts, just paste them in and press **Enter** on an empty line.*
 3. **The Show**: Sit back and watch the left-hand **Workflow Table** light up green as tasks complete, while the right-hand **Live Logs** stream the agent's internal thoughts directly to your terminal. 
 
-To exit, simply type `/exit` or hit `Ctrl+C`.
+To gracefully exit the UI, simply type `/exit` or hit `Ctrl+C`.
+
+---
+
+## 🛠️ Troubleshooting
+
+- **Agent looping endlessly?** 
+  Make sure you are running the latest version! We recently patched the `final_response` node so that it tracks historically completed tasks properly before exiting.
+- **Database Connection Error?**
+  Ensure your Docker daemon is running and the `coding_assistant_db` container is up. You can check this by running `docker ps`.
 
 ---
 <div align="center">

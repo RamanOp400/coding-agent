@@ -304,6 +304,7 @@ The answer can only be one of:
 USER INPUT : {user_input}
 user_intent: {user_intend}
 User_plan:{User_paln}
+Completed Tasks: {completed_tasks}
 Previous Reflection: {reflection}
 Previous Task Queue: {task_queue}
 Your only responsibility is to route the workflow correctly and keep execution progressing until every planned task has been successfully completed.

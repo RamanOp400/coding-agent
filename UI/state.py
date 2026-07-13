@@ -11,6 +11,7 @@ class UIState:
             "final": "pending"
         }
         self.agent_done = False
+        self.agent_response = None
 
     def add_log(self, text, style="white"):
         import datetime
@@ -30,3 +31,4 @@ class UIState:
             "final": "pending"
         }
         self.agent_done = False
+        self.agent_response = None
