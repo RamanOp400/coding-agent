@@ -2,13 +2,16 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, List
 from pydantic import Field, BaseModel
 from langchain_core.runnables import RunnableConfig
-from langchain_core.messages import SystemMessage
+from langchain_core.messages import SystemMessage, HumanMessage
 from langgraph.store.base import BaseStore
-from agenti_main import llm
 import uuid
 
 if TYPE_CHECKING:
     from graph import AgentState
+
+def _get_default_llm():
+    from agenti_main import llm
+    return llm
 
 # ---------------------------------------------------------------------------
 # Prompts
@@ -59,8 +62,6 @@ class MemoryDecision(BaseModel):
     should_write: bool
     memories: List[MemoryItem] = Field(default_factory=list)
 
-memory_extractor = llm.with_structured_output(MemoryDecision)
-
 # ---------------------------------------------------------------------------
 # Helper: read existing memories from store
 # ---------------------------------------------------------------------------
@@ -77,47 +78,51 @@ def _fetch_existing_memories(store: BaseStore, user_id: str) -> str:
 # Graph nodes
 # ---------------------------------------------------------------------------
 
-def remember_node(state: "AgentState", config: RunnableConfig, *, store: BaseStore):
-    """Extract memorable facts from the latest user request and persist them.
+def create_memory_nodes(llm_instance=None):
+    """Build remember_node and chat_node bound to the provided or default LLM."""
+    def _resolve_llm():
+        return llm_instance if llm_instance is not None else _get_default_llm()
 
-    Wired as:  START → remember → intent
-    """
-    user_id = config["configurable"]["user_id"]
-    existing = _fetch_existing_memories(store, user_id)
+    def _remember_node(state: "AgentState", config: RunnableConfig, *, store: BaseStore):
+        """Extract memorable facts from the latest user request and persist them."""
+        user_id = config["configurable"]["user_id"]
+        existing = _fetch_existing_memories(store, user_id)
+        last_text = state["user_request"]
 
-    # state["user_request"] is a plain string
-    last_text = state["user_request"]
-
-    decision: MemoryDecision = memory_extractor.invoke(
-        [
-            SystemMessage(content=MEMORY_PROMPT.format(user_details_content=existing)),
-            {"role": "user", "content": last_text},
-        ]
-    )
-
-    if decision.should_write:
-        ns = ("user", user_id, "details")
-        for mem in decision.memories:
-            if mem.is_new and mem.text.strip():
-                store.put(ns, str(uuid.uuid4()), {"data": mem.text.strip()})
-
-    return {}
-
-
-from langchain_core.messages import SystemMessage, HumanMessage
-
-def chat_node(state: "AgentState", config: RunnableConfig, *, store: BaseStore):
-    """Fetch user memories and produce a personalized response."""
-    user_id = config["configurable"]["user_id"]
-    user_details = _fetch_existing_memories(store, user_id)
-
-    system_msg = SystemMessage(
-        content=SYSTEM_PROMPT_TEMPLATE.format(
-            user_details_content=user_details or "(empty)"
+        active_llm = _resolve_llm()
+        extractor = active_llm.with_structured_output(MemoryDecision)
+        decision: MemoryDecision = extractor.invoke(
+            [
+                SystemMessage(content=MEMORY_PROMPT.format(user_details_content=existing)),
+                {"role": "user", "content": last_text},
+            ]
         )
-    )
 
-    user_msg = HumanMessage(content=state["user_request"])
+        if decision and decision.should_write:
+            ns = ("user", user_id, "details")
+            for mem in decision.memories:
+                if mem.is_new and mem.text.strip():
+                    store.put(ns, str(uuid.uuid4()), {"data": mem.text.strip()})
 
-    response = llm.invoke([system_msg] + state["messages"] + [user_msg])
-    return {"messages": [user_msg, response]}
+        return {}
+
+    def _chat_node(state: "AgentState", config: RunnableConfig, *, store: BaseStore):
+        """Fetch user memories and produce a personalized response."""
+        user_id = config["configurable"]["user_id"]
+        user_details = _fetch_existing_memories(store, user_id)
+
+        system_msg = SystemMessage(
+            content=SYSTEM_PROMPT_TEMPLATE.format(
+                user_details_content=user_details or "(empty)"
+            )
+        )
+
+        user_msg = HumanMessage(content=state["user_request"])
+        active_llm = _resolve_llm()
+        response = active_llm.invoke([system_msg] + state.get("messages", []) + [user_msg])
+        return {"messages": [user_msg, response]}
+
+    return _remember_node, _chat_node
+
+
+remember_node, chat_node = create_memory_nodes()

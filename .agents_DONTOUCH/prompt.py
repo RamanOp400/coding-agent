@@ -908,27 +908,9 @@ Think like a senior software engineer responsible for protecting a production co
 
 ## Output
 
-Return your decision using the following schema only.
-
-If execution is safe:
-
-```python
-safety_flags = "execute"
-```
-
-If human approval is required:
-
-```python
-safety_flags = "needs_human"
-```
-
-Do not return any other values.
-
-Do not generate explanations.
-
-Do not modify the execution context.
-
-Your only responsibility is deciding whether execution should continue automatically or pause for human approval.
+Return your structured decision with:
+- `safety_flags`: `"execute"` if safe to run automatically, or `"needs_human"` if human approval is required.
+- `reason`: A brief one-sentence explanation.
 
 Context:
 
@@ -1252,27 +1234,14 @@ Only verify what has actually happened.
 
 ## Output
 
-Return only one of the following values.
+Return your structured decision with:
+- `verification`: `"success"` if the executed implementation satisfies the task without critical errors, or `"failure"` if execution failed or remained incomplete.
+- `reason`: Concise evidence-based justification referencing tool outputs.
 
-If verification succeeds:
-
-```python
-verification_status = "success"
-```
-
-If verification fails:
-
-```python
-verification_status = "failure"
-```
-
-Return no additional explanation.
-
-Your decision will determine the next stage of the workflow.
-
+Your decision will determine the next stage of the workflow:
 * **success** → Review
-
 * **failure** → Error Analyzer
+
 CONTEXT 
 Current Task: {task}
 Tool Execution Results: {tool_results}
@@ -2010,26 +1979,14 @@ Always choose the decision that moves the workflow toward successful completion 
 
 ## Final Decision
 
-Return a short workflow report including:
-
-* Summary of the current workflow state.
-* Reasoning behind the selected decision.
-* Why this is the best next action.
-* Any important context that must be preserved.
-
-Finally, return one workflow status:
-
-```python
-status: Literal[
-    "next_task",
-    "retry_task",
-    "replan",
-    "done",
-    "failed"
-]
-```
-
-This status will determine the next node in the workflow graph.
+Return a structured decision with:
+- `status`: One of `"next_task"`, `"retry_task"`, `"replan"`, `"done"`, or `"failed"`.
+  - Choose `"done"` whenever all planned steps are complete or the user's original request has been satisfied.
+  - Choose `"next_task"` ONLY if uncompleted planned steps still remain.
+  - Choose `"retry_task"` ONLY for a recoverable local coding/execution error when retries remain.
+  - Choose `"replan"` ONLY if the current plan cannot work.
+  - Choose `"failed"` ONLY when recovery is impossible.
+- `summary`: A concise user-facing summary of what was accomplished, verified, or why the workflow stopped.
 
 #Context 
 {context}

@@ -49,33 +49,85 @@ def run_agent(user_input, live):
                 
                 for update in workflow.stream(inputs, config=thread_config, stream_mode="updates"):
                     for node_name, node_state in update.items():
+                        if node_name == "__interrupt__":
+                            ui_state.pending_interrupt = node_state
+                            ui_state.add_log("Paused at human checkpoint for review.", style="bold yellow")
+                            live.update(build_dashboard(ui_state))
+                            continue
+
+                        # Handle loop transitions cleanly in the workflow table
+                        if node_name == "planner" and ui_state.workflow_nodes["planner"] == "completed":
+                            ui_state.reset_cycle("planner")
+                            ui_state.add_log("Re-planning workflow...", style="yellow")
+                        elif node_name == "task_queue" and (
+                            ui_state.workflow_nodes["coding"] == "completed"
+                            or ui_state.workflow_nodes["research"] == "completed"
+                        ):
+                            ui_state.reset_cycle("task_queue")
+                            ui_state.add_log("Dispatching next planned task...", style="yellow")
+                        elif node_name == "coding" and ui_state.workflow_nodes["execute"] == "completed":
+                            ui_state.reset_cycle("coding")
+                            ui_state.add_log("Retrying coding step...", style="yellow")
+
                         ui_state.add_log(f"Completed node: {node_name}", style="bright_cyan")
-                        
-                        # Capture agent responses
-                        if node_name == 'chat':
-                            messages = node_state.get('messages', [])
+
+                        # Capture agent responses only when exiting
+                        if node_name == "chat":
+                            messages = node_state.get("messages", [])
                             if messages:
                                 ui_state.agent_response = messages[-1].content
-                        elif node_name == 'final':
-                            ui_state.agent_response = node_state.get('reflection', '')
-                        
+                        elif node_name == "final":
+                            status = str(node_state.get("status", "done")).lower()
+                            iteration = node_state.get("iteration_count", 1)
+                            ui_state.cycle_count = iteration
+                            ui_state.add_log(
+                                f"Cycle #{iteration} decision: {status}",
+                                style="bold green" if status == "done" else "yellow",
+                            )
+                            if node_state.get("loop_limit_reached"):
+                                ui_state.add_log("Loop cap reached; auto-finalized with summary.", style="yellow")
+                            if status in ("done", "failed"):
+                                ui_state.agent_response = (
+                                    node_state.get("final_summary")
+                                    or node_state.get("reflection", "")
+                                )
+                                ui_state.workflow_nodes["final"] = "completed"
+                            else:
+                                ui_state.workflow_nodes["final"] = "pending"
+                            live.update(build_dashboard(ui_state))
+                            continue
+
                         # Update workflow status based on nodes
                         if node_name in ui_state.workflow_nodes:
                             ui_state.workflow_nodes[node_name] = "completed"
-                            
+
                         # Mark next steps as in progress
-                        if node_name == "intent": ui_state.workflow_nodes["planner"] = "in_progress"
-                        elif node_name == "planner": ui_state.workflow_nodes["research"] = "in_progress"
-                        elif node_name == "research": ui_state.workflow_nodes["coding"] = "in_progress"
-                        elif node_name == "coding": ui_state.workflow_nodes["execute"] = "in_progress"
-                        elif node_name == "execute": ui_state.workflow_nodes["verify"] = "in_progress"
-                        elif node_name == "verify": ui_state.workflow_nodes["final"] = "in_progress"
-                        
+                        if node_name == "intent":
+                            ui_state.workflow_nodes["planner"] = "in_progress"
+                        elif node_name == "planner":
+                            ui_state.workflow_nodes["research"] = "in_progress"
+                        elif node_name == "task_queue":
+                            next_type = node_state.get("current_task", "coding")
+                            if next_type == "done":
+                                ui_state.workflow_nodes["final"] = "in_progress"
+                            elif next_type == "research":
+                                ui_state.workflow_nodes["research"] = "in_progress"
+                            else:
+                                ui_state.workflow_nodes["coding"] = "in_progress"
+                        elif node_name == "research":
+                            ui_state.workflow_nodes["coding"] = "in_progress"
+                        elif node_name == "coding":
+                            ui_state.workflow_nodes["execute"] = "in_progress"
+                        elif node_name == "execute":
+                            ui_state.workflow_nodes["verify"] = "in_progress"
+                        elif node_name == "verify":
+                            ui_state.workflow_nodes["final"] = "in_progress"
+
                         live.update(build_dashboard(ui_state))
-                
+
         ui_state.add_log("Workflow finished!", style="bold green")
         live.update(build_dashboard(ui_state))
-        
+
     except Exception as e:
         ui_state.add_log(f"Error: {str(e)}", style="bold red")
         live.update(build_dashboard(ui_state))
